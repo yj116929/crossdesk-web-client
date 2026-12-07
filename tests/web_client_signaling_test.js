@@ -15,7 +15,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function createClient() {
+async function createClient(options = {}) {
   const messages = [];
   const errors = [];
   const peers = [];
@@ -82,11 +82,44 @@ function createClient() {
     }
   }
 
-  const window = { CrossDeskControl: { setDataChannel() {} } };
-  vm.runInNewContext(source, {
+  const window = {
+    CrossDeskControl: { setDataChannel() {} },
+    addEventListener() {},
+    CrossDeskAccount: {
+      signedIn: options.authenticatedIdentity !== false,
+      async initialize() { return null; },
+      async signalLogin() { return { assertion: "test-assertion", installationId: "installation-test", publicKey: "00".repeat(32) }; },
+      async proveSignalChallenge(challenge, identity) { return {
+        type: "login", user_id: challenge.user_id,
+        device_key: { version: 1, public_key: identity.publicKey, nonce: challenge.nonce, signature: "00".repeat(64) },
+      }; },
+      onChange() { return () => {}; },
+    },
+    CROSSDESK_CONFIG: options.config ?? {
+      signalingUrl: "wss://signal.test",
+      accountApiUrl: "https://accounts.test",
+      serviceInfoUrl: "https://signal.test/api/info",
+    },
+  };
+  const context = vm.createContext({
     window,
-    document: { getElementById: (id) => elements[id] || null, addEventListener() {} },
+    document: { getElementById: (id) => elements[id] || null, addEventListener() {}, visibilityState: "visible" },
     WebSocket: MockSocket,
+    fetch: options.fetch ?? (async url => ({
+      ok: true,
+      async json() {
+        if (String(url).includes("accounts.test")) {
+          return { service: "crossdesk-account-service", apiVersion: 2 };
+        }
+        return {
+          service: "crossdesk-signal-server",
+          api_version: 1,
+          account_host_links: true,
+          capabilities: ["device-key-login-v1", "account-host-links-v1", "account-installations-v1", "account-assertions-v1", "account-turn-access-v1", "same-account-passwordless-join-v1"],
+        };
+      },
+    })),
+    URL,
     RTCPeerConnection: MockPeer,
     console: { warn() {}, error: (...args) => errors.push(args) },
     setTimeout(callback, delay) {
@@ -98,13 +131,23 @@ function createClient() {
     setInterval: () => ++nextTimer,
     clearInterval() {},
   });
+  vm.runInContext(source, context);
+  vm.runInContext('globalThis.setTestLoginIdentity = value => { loginIdentity = value; };', context);
+  await settle();
   const socket = sockets[0];
-  socket.dispatchEvent(new Event("open"));
-  socket.receive({ type: "login", user_id: "web-123" });
-  window.connect();
+  if (socket) {
+    socket.dispatchEvent(new Event("open"));
+    await settle();
+    if (options.authenticatedIdentity !== false && messages.some(message => message.type === "login")) {
+      socket.receive({ type: "login_challenge", user_id: "A-installation-test", nonce: "ab".repeat(32) });
+      await settle();
+    }
+    socket.receive({ type: "login", user_id: "web-123" });
+  }
+  if (options.attemptConnect !== false) window.connect();
 
   return {
-    window, socket, peers, messages, errors, elements,
+    window, socket, sockets, peers, messages, errors, elements,
     answers: () => messages.filter(({ type }) => type === "answer"),
     candidates: () => messages.filter(({ type }) => type === "new_candidate_mid"),
     offer() {
@@ -120,8 +163,63 @@ function createClient() {
   };
 }
 
+test("does not connect without a self-hosted endpoint", async () => {
+  const c = await createClient({ config: {}, attemptConnect: false });
+  assert.equal(c.sockets.length, 0);
+  assert.match(c.elements["connection-feedback"].textContent, /配置自建信令服务器/);
+});
+
+test("does not connect to the CrossDesk public signaling host", async () => {
+  const c = await createClient({ config: {
+    signalingUrl: "wss://API.crossdesk.cn.:9099",
+    accountApiUrl: "https://accounts.test",
+    serviceInfoUrl: "https://signal.example.net/api/info",
+  }, attemptConnect: false });
+  assert.equal(c.sockets.length, 0);
+  assert.match(c.elements["connection-feedback"].textContent, /配置自建信令服务器/);
+});
+
+test("does not connect when server capability verification fails", async () => {
+  const c = await createClient({
+    authenticatedIdentity: true,
+    config: {
+      signalingUrl: "wss://signal.test",
+      accountApiUrl: "https://accounts.test",
+      serviceInfoUrl: "https://signal.test/api/info",
+    },
+    fetch: async url => ({ ok: true, async json() {
+      return String(url).includes("accounts.test")
+        ? { service: "crossdesk-account-service", apiVersion: 2 }
+        : { service: "other-service" };
+    } }),
+    attemptConnect: false,
+  });
+  assert.equal(c.sockets.length, 0);
+  assert.match(c.elements["connection-feedback"].textContent, /能力版本不兼容/);
+});
+
+test("does not initialize ID signaling for a signed-out browser", async () => {
+  const c = await createClient({ authenticatedIdentity: false, attemptConnect: false });
+  assert.equal(c.sockets.length, 0);
+  assert.match(c.elements["connection-feedback"].textContent, /登录账号/);
+});
+
+test("browser ID signaling uses an account assertion and signs the device challenge", async () => {
+  const c = await createClient({ authenticatedIdentity: true, attemptConnect: false });
+  assert.deepEqual(c.messages[0], {
+    type: "login", user_id: "", account_assertion: "test-assertion",
+    device_key: { version: 1, public_key: "00".repeat(32) },
+    session_resume_version: 1, heartbeat_version: 1,
+    heartbeat_profile: "web", join_delivery_version: 1,
+  });
+  assert.equal(c.messages[1].type, "login");
+  assert.equal(c.messages[1].user_id, "A-installation-test");
+  assert.ok(c.messages[1].device_key, JSON.stringify(c.messages));
+  assert.equal(c.messages[1].device_key.nonce, "ab".repeat(32));
+});
+
 test("sends answer while gathering continues and trickles later candidates", async () => {
-  const c = createClient();
+  const c = await createClient({ authenticatedIdentity: "test-account-installation-session" });
   const peer = c.offer();
   await settle();
 
@@ -147,7 +245,7 @@ test("sends answer while gathering continues and trickles later candidates", asy
 for (const stage of ["answer", "local"]) {
   for (const reconnect of [false, true]) {
     test(`ignores a cancelled ${stage} operation, reconnect=${reconnect}`, async () => {
-      const c = createClient();
+      const c = await createClient({ authenticatedIdentity: "test-account-installation-session" });
       const peer = c.offer();
       const gate = deferred();
       peer[`${stage}Gate`] = gate.promise;
@@ -173,7 +271,7 @@ for (const stage of ["answer", "local"]) {
 }
 
 test("only the current peer sends an answer or candidates after a replacement offer", async () => {
-  const c = createClient();
+  const c = await createClient({ authenticatedIdentity: "test-account-installation-session" });
   const oldPeer = c.offer();
   const gate = deferred();
   oldPeer.localGate = gate.promise;
@@ -189,7 +287,7 @@ test("only the current peer sends an answer or candidates after a replacement of
 });
 
 test("a failed answer send reports failure and closes the peer", async () => {
-  const c = createClient();
+  const c = await createClient({ authenticatedIdentity: "test-account-installation-session" });
   c.socket.failType = "answer";
   const peer = c.offer();
   await settle();
@@ -200,7 +298,7 @@ test("a failed answer send reports failure and closes the peer", async () => {
 });
 
 test("the overall connection deadline still closes a peer that never connects", async () => {
-  const c = createClient();
+  const c = await createClient({ authenticatedIdentity: "test-account-installation-session" });
   const peer = c.offer();
   await settle();
   c.advance(20000);

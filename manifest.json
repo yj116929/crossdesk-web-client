@@ -1,7 +1,7 @@
 {
-  "name": "CrossDesk Web Client",
-  "short_name": "CrossDesk",
-  "description": "CrossDesk 的浏览器远程桌面客户端，支持通过 WebRTC 连接远程桌面并进行鼠标键盘控制。",
+  "name": "PerchDesk Web Client",
+  "short_name": "PerchDesk",
+  "description": "PerchDesk Web Client 是基于 CrossDesk Web Client 修改并独立维护的浏览器远程桌面客户端，支持通过 WebRTC 连接远程桌面并进行鼠标键盘控制。",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#edf4fc",
@@ -9,28 +9,13 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "favicon.ico",
-      "sizes": "32x32",
-      "type": "image/x-icon"
-    },
-    {
-      "src": "icons/crossdesk-120-square.png",
-      "sizes": "120x120",
+      "src": "icons/perchdesk-192.png",
+      "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "icons/crossdesk-152-square.png",
-      "sizes": "152x152",
-      "type": "image/png"
-    },
-    {
-      "src": "icons/crossdesk-167-square.png",
-      "sizes": "167x167",
-      "type": "image/png"
-    },
-    {
-      "src": "icons/crossdesk-180-square.png",
-      "sizes": "180x180",
+      "src": "icons/perchdesk-512.png",
+      "sizes": "512x512",
       "type": "image/png"
     }
   ]

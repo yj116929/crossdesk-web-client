@@ -1,13 +1,17 @@
-# CrossDesk Web Client
+# PerchDesk Web Client
 
-在浏览器中通过设备 ID 和密码连接 [CrossDesk](https://github.com/kunkundi/crossdesk) 桌面客户端，接收远程画面与音频，并使用键盘、鼠标或触控设备操作电脑。
+<img src="icons/perchdesk-lockup.png" width="280" alt="PerchDesk" />
 
-[打开 Web 客户端](https://web.crossdesk.cn/) · [English](README_EN.md) · [下载桌面端](https://github.com/kunkundi/crossdesk/releases) · [自建服务端](https://github.com/kunkundi/crossdesk-server)
+> PerchDesk Web Client is an independently maintained modified fork of CrossDesk Web Client. The PerchDesk name and fork notice were added on 2026-12-03. See [NOTICE.md](NOTICE.md).
+
+在浏览器中通过设备 ID 连接 PerchDesk 桌面客户端，接收远程画面与音频，并使用键盘、鼠标或触控设备操作电脑。此客户端是基于 CrossDesk Web Client 修改的独立分支。
+
+[Web 客户端部署指南](docs/DEPLOYMENT.md) · [English](README_EN.md) · [下载桌面端](https://github.com/yj116929/crossdesk/releases) · [自建服务端](https://github.com/yj116929/crossdesk-server)
 
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
-[![GitHub last commit](https://img.shields.io/github/last-commit/kunkundi/crossdesk-web-client)](https://github.com/kunkundi/crossdesk-web-client/commits/main)
-[![GitHub Pages](https://img.shields.io/github/deployments/kunkundi/crossdesk-web-client/github-pages)](https://github.com/kunkundi/crossdesk-web-client/deployments/github-pages)
-[![GitHub issues](https://img.shields.io/github/issues/kunkundi/crossdesk-web-client)](https://github.com/kunkundi/crossdesk-web-client/issues)
+[![GitHub last commit](https://img.shields.io/github/last-commit/yj116929/crossdesk-web-client)](https://github.com/yj116929/crossdesk-web-client/commits/main)
+[![GitHub Pages](https://img.shields.io/github/deployments/yj116929/crossdesk-web-client/github-pages)](https://github.com/yj116929/crossdesk-web-client/deployments/github-pages)
+[![GitHub issues](https://img.shields.io/github/issues/yj116929/crossdesk-web-client)](https://github.com/yj116929/crossdesk-web-client/issues)
 
 [快速连接](#quick-start) · [操作指引](#controls) · [本地运行](#local) · [部署](#deployment) · [自建服务器配置](#configuration) · [常见问题](#troubleshooting) · [开发与验证](#development)
 
@@ -31,8 +35,8 @@
 
 ## 快速连接
 
-1. 在被控电脑安装并启动 [CrossDesk 桌面端](https://github.com/kunkundi/crossdesk/releases)，确认已连接服务器，并授予屏幕捕获和远程输入所需的系统权限。
-2. 打开 [Web 客户端](https://web.crossdesk.cn/)，输入被控端当前显示的**远程设备 ID** 和 **6 位密码**。ID 中的空格会自动去除。
+1. 在被控电脑安装并启动 [CrossDesk 桌面端](https://github.com/yj116929/crossdesk/releases)，确认已连接服务器，并授予屏幕捕获和远程输入所需的系统权限。
+2. 打开你部署的 Web 客户端，输入被控端当前显示的**远程设备 ID** 和 **6 位密码**。ID 中的空格会自动去除。
 3. 等待页面完成信令连接与登录，点击“连接”或按 Enter。按钮启用需要同时满足：信令就绪、ID 非空、密码长度为 6。
 4. 出现远程画面后开始操作；结束时展开浮动控制栏，点击“断开连接”并确认。
 
@@ -64,12 +68,12 @@
 安装 Git 和 Python 3 后执行：
 
 ```sh
-git clone https://github.com/kunkundi/crossdesk-web-client.git
+git clone https://github.com/yj116929/crossdesk-web-client.git
 cd crossdesk-web-client
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-打开 [本地页面](http://127.0.0.1:8080/)。这是使用默认公共信令的本机预览，不会启动信令服务；按 Ctrl+C 停止。
+打开 [本地页面](http://127.0.0.1:8080/)。此命令只提供静态预览，不启动或连接信令服务。先配置自建端点再使用 ID 连接；按 Ctrl+C 停止。
 
 <a id="deployment"></a>
 
@@ -85,7 +89,7 @@ GitHub Pages 选择发布分支及 `/(root)`。使用 GitHub 默认域名时删�
 
 ## 接入自建服务
 
-先部署 [CrossDesk Server](https://github.com/kunkundi/crossdesk-server) 与 Coturn，在应用脚本之前设置 `window.CROSSDESK_CONFIG`，让被控桌面端使用同一信令服务，并确保浏览器信任 WSS 证书。
+先部署 [CrossDesk Server](https://github.com/yj116929/crossdesk-server)、账号服务与 Coturn，在应用脚本之前显式设置自建 WSS、账号 API 和 C++ `/api/info` 能力检查地址，让被控桌面端使用同一信令服务，并确保浏览器信任 WSS/HTTPS 证书。配置缺失或能力检查失败时页面不会建立信令连接。
 
 当前服务端下发完整会话 ICE 列表及临时 TURN 凭据，额外 STUN / TURN 节点应配置在服务端；本地 `iceServers` 用于兼容旧服务端。TURN 共享密钥仅保留在服务器。
 
@@ -107,4 +111,4 @@ GitHub Pages 选择发布分支及 `/(root)`。使用 GitHub 默认域名时删�
 
 ## 反馈与许可
 
-[提交问题](https://github.com/kunkundi/crossdesk-web-client/issues)时，请说明浏览器与系统版本、桌面端与服务端版本、公共 / 自建部署方式、具体提示和脱敏后的控制台日志。项目使用 [LGPL-3.0](LICENSE) 许可。
+[提交问题](https://github.com/yj116929/crossdesk-web-client/issues)时，请说明浏览器与系统版本、桌面端与服务端版本、自建部署方式、具体提示和脱敏后的控制台日志。Web 客户端继续使用 [LGPL-3.0](LICENSE) 许可，PerchDesk 分支来源与归属声明见 [NOTICE.md](NOTICE.md)。

@@ -35,10 +35,10 @@ for (const label of [elements.clientVersion, elements.connectedClientVersion]) {
 
 // Config section (can be overridden by setting window.CROSSDESK_CONFIG before this script runs)
 const DEFAULT_CONFIG = {
-  signalingUrl: "wss://api.crossdesk.cn:9099",
-  iceServers: [
-    { urls: ["stun:api.crossdesk.cn:3478"] },
-  ],
+  signalingUrl: "",
+  accountApiUrl: "",
+  serviceInfoUrl: "",
+  iceServers: [],
   heartbeatIntervalMs: 3000,
   heartbeatTimeoutMs: 10000,
   reconnectDelayMs: 2000,
@@ -48,7 +48,6 @@ const DEFAULT_CONFIG = {
   iceDisconnectedTimeoutMs: 5000,
   interactionGuardEnabled: true,
   interactionGuardScope: "video", // "video" | "global" | "none"
-  clientTag: "web",
 };
 const CONFIG = Object.assign({}, DEFAULT_CONFIG, window.CROSSDESK_CONFIG || {});
 
@@ -66,6 +65,16 @@ let loginRejected = false;
 let retryAfterMs = 0;
 let loginIdentity = null;
 let sessionTicket = null;
+let signalingAttempt = 0;
+let pendingWebLoginIdentity = null;
+
+function isCrossDeskPublicEndpoint(value) {
+  try {
+    return new URL(value).hostname.toLowerCase().replace(/\.+$/, "") === "api.crossdesk.cn";
+  } catch (_) {
+    return false;
+  }
+}
 
 function reportSession() {
   if (!sessionTicket || !isLoggedIn) return;
@@ -858,16 +867,21 @@ function getNormalizedTransmissionPwd() {
   return elements.transmissionPwdInput?.value.trim().slice(0, 6) || "";
 }
 
+function accountOwnsConnectionTarget() {
+  return window.CrossDeskAccount?.ownsHostDevice?.(getNormalizedTransmissionId()) === true;
+}
+
 function isConnectionFormValid() {
   return (
     getNormalizedTransmissionId().length > 0 &&
-    getNormalizedTransmissionPwd().length === 6
+    (accountOwnsConnectionTarget() || getNormalizedTransmissionPwd().length === 6)
   );
 }
 
 function validateConnectionForm(showFeedback = true) {
   const hasTransmissionId = getNormalizedTransmissionId().length > 0;
-  const hasValidPassword = getNormalizedTransmissionPwd().length === 6;
+  const passwordRequired = !accountOwnsConnectionTarget();
+  const hasValidPassword = !passwordRequired || getNormalizedTransmissionPwd().length === 6;
 
   elements.transmissionIdInput?.setAttribute(
     "aria-invalid",
@@ -881,7 +895,7 @@ function validateConnectionForm(showFeedback = true) {
   if (showFeedback) {
     if (!hasTransmissionId) {
       setConnectionFeedback("请输入远程设备 ID", "error");
-    } else if (!hasValidPassword) {
+    } else if (passwordRequired && !hasValidPassword) {
       setConnectionFeedback("请输入 6 位密码", "error");
     }
   }
@@ -895,6 +909,14 @@ function clearConnectionFieldErrors() {
 }
 
 function updateConnectAvailability() {
+  const accountDevice = accountOwnsConnectionTarget();
+  if (elements.transmissionPwdInput) {
+    elements.transmissionPwdInput.required = !accountDevice;
+    elements.transmissionPwdInput.placeholder = accountDevice
+      ? "同账号设备可留空"
+      : "输入 6 位密码";
+    if (accountDevice) elements.transmissionPwdInput.value = "";
+  }
   const canConnect =
     signalingConnectionState === SignalingConnectionState.connected &&
     isLoggedIn &&
@@ -942,7 +964,8 @@ function setSignalingConnectionState(nextState) {
   }
 }
 
-function connectSignaling(isReconnect = false) {
+async function connectSignaling(isReconnect = false) {
+  const attempt = ++signalingAttempt;
   stopHeartbeat();
   isLoggedIn = false;
   joinDeliveryEnabled = false;
@@ -972,19 +995,70 @@ function connectSignaling(isReconnect = false) {
       : SignalingConnectionState.connecting
   );
 
+  if (!CONFIG.signalingUrl || !CONFIG.accountApiUrl || !CONFIG.serviceInfoUrl ||
+      isCrossDeskPublicEndpoint(CONFIG.signalingUrl) ||
+      isCrossDeskPublicEndpoint(CONFIG.accountApiUrl) ||
+      isCrossDeskPublicEndpoint(CONFIG.serviceInfoUrl)) {
+    setSignalingConnectionState(SignalingConnectionState.disconnected);
+    setConnectionFeedback("尚未配置自建信令服务器", "error");
+    updateConnectAvailability();
+    return;
+  }
+  if (!window.CrossDeskAccount?.signedIn) {
+    setSignalingConnectionState(SignalingConnectionState.disconnected);
+    setConnectionFeedback("请先登录账号后再使用设备 ID 连接", "error");
+    updateConnectAvailability();
+    return;
+  }
+
+  let accountInfo;
+  let serviceInfo;
+  try {
+    const requestInfo = async url => {
+      const response = await fetch(url, {
+        method: "GET",
+        cache: "no-store",
+        credentials: "omit",
+      });
+      return response.ok ? response.json() : null;
+    };
+    [accountInfo, serviceInfo] = await Promise.all([
+      requestInfo(new URL("/api/info", CONFIG.accountApiUrl).href),
+      requestInfo(CONFIG.serviceInfoUrl),
+    ]);
+  } catch (_) {
+    accountInfo = null;
+    serviceInfo = null;
+  }
+  if (attempt !== signalingAttempt) return;
+  const capabilities = new Set(Array.isArray(serviceInfo?.capabilities) ? serviceInfo.capabilities : []);
+  if (accountInfo?.service !== "crossdesk-account-service" || accountInfo.apiVersion < 2 ||
+      serviceInfo?.service !== "crossdesk-signal-server" || serviceInfo.api_version !== 1 ||
+      serviceInfo.account_host_links !== true || !capabilities.has("device-key-login-v1") ||
+      !capabilities.has("account-host-links-v1") ||
+      !capabilities.has("account-installations-v1") ||
+      !capabilities.has("account-assertions-v1") ||
+      !capabilities.has("account-turn-access-v1") ||
+      !capabilities.has("same-account-passwordless-join-v1")) {
+    setSignalingConnectionState(SignalingConnectionState.disconnected);
+    setConnectionFeedback("自建服务器不可用或能力版本不兼容", "error");
+    updateConnectAvailability();
+    return;
+  }
+
   let socket;
   try {
     socket = new WebSocket(CONFIG.signalingUrl);
   } catch (err) {
     console.error("Failed to create signaling websocket", err);
-    scheduleReconnect("socket_create_failed");
+    if (attempt === signalingAttempt) scheduleReconnect("socket_create_failed");
     return;
   }
 
   websocket = socket;
 
   socket.addEventListener("message", (event) => {
-    if (socket !== websocket) return;
+    if (socket !== websocket || attempt !== signalingAttempt) return;
     if (typeof event.data !== "string") return;
 
     const message = parseSignalingMessage(event.data);
@@ -1003,21 +1077,21 @@ function connectSignaling(isReconnect = false) {
   });
 
   socket.addEventListener("open", () => {
-    if (socket !== websocket) return;
+    if (socket !== websocket || attempt !== signalingAttempt) return;
     setSignalingConnectionState(SignalingConnectionState.connected);
     sendLogin();
     startHeartbeat();
   });
 
   socket.addEventListener("close", () => {
-    if (socket !== websocket) return;
+    if (socket !== websocket || attempt !== signalingAttempt) return;
     websocket = null;
     stopHeartbeat();
     scheduleReconnect("socket_closed");
   });
 
   socket.addEventListener("error", () => {
-    if (socket !== websocket) return;
+    if (socket !== websocket || attempt !== signalingAttempt) return;
     scheduleReconnect("socket_error");
   });
 }
@@ -1121,6 +1195,22 @@ function handleSignalingMessage(message) {
   // credential. Applying it here guarantees offer handling sees it first.
   applyDynamicTurnCredentials(message);
 
+  if (message.type === "login_challenge" && pendingWebLoginIdentity) {
+    const identity = pendingWebLoginIdentity;
+    pendingWebLoginIdentity = null;
+    window.CrossDeskAccount.proveSignalChallenge(message, identity).then(reply => {
+      if (websocket?.readyState === WebSocket.OPEN) {
+        sendSignaling(reply, { label: "device_key_login", onFailure: () => triggerReconnect("device_key_login_failed") });
+      }
+    }).catch(error => {
+      console.warn("Browser account proof failed", error?.code || "proof_failed");
+      loginRejected = true;
+      websocket?.close();
+      setConnectionFeedback("浏览器设备证明失败，请重新登录账号", "error");
+    });
+    return;
+  }
+
   switch (message.type) {
     case "session_ticket":
       if (["transmission_id", "host_id", "guest_id", "token"].every(key =>
@@ -1155,7 +1245,6 @@ function handleSignalingMessage(message) {
           break;
         }
         clientId = nextClientId;
-        if (message.user_id.includes("@")) loginIdentity = message.user_id.trim();
         isLoggedIn = true;
         reconnectAttempt = 0;
         joinDeliveryEnabled = message.join_delivery_version === 1;
@@ -1267,18 +1356,73 @@ function stopHeartbeat() {
 }
 
 function sendLogin() {
-  sendSignaling(
-    { type: "login", user_id: loginIdentity || CONFIG.clientTag, session_resume_version: 1, heartbeat_version: 1, heartbeat_profile: "web", join_delivery_version: 1 },
-    {
-      label: "login",
-      onFailure: () => {
-        triggerReconnect("login_send_failed");
-      },
-    }
-  );
+  const account = window.CrossDeskAccount;
+  if (!account?.signedIn) {
+    loginRejected = true;
+    stopHeartbeat();
+    websocket?.close();
+    setSignalingConnectionState(SignalingConnectionState.disconnected);
+    setConnectionFeedback("请先登录账号后再使用设备 ID 连接", "error");
+    updateConnectAvailability();
+    return false;
+  }
+  account.signalLogin().then(identity => {
+    if (!isSignalingOpen()) return;
+    pendingWebLoginIdentity = identity;
+    sendSignaling({ type: "login", user_id: "", account_assertion: identity.assertion,
+      device_key: { version: 1, public_key: identity.publicKey }, session_resume_version: 1,
+      heartbeat_version: 1, heartbeat_profile: "web", join_delivery_version: 1 }, {
+      label: "account_login", onFailure: () => triggerReconnect("login_send_failed"),
+    });
+  }).catch(error => {
+    loginRejected = true;
+    stopHeartbeat();
+    websocket?.close();
+    setSignalingConnectionState(SignalingConnectionState.disconnected);
+    setConnectionFeedback(error?.message || "账号登录状态已失效，请重新登录", "error");
+    updateConnectAvailability();
+  });
+  return true;
 }
 
-connectSignaling(false);
+window.CrossDeskAccount?.onChange(snapshot => {
+  if (!snapshot.user) {
+    pendingWebLoginIdentity = null;
+    loginIdentity = null;
+    loginRejected = true;
+    stopHeartbeat();
+    if (isConnectionSessionActive) disconnect();
+    const socket = websocket;
+    websocket = null;
+    try { socket?.close(); } catch (_) {}
+    isLoggedIn = false;
+    updateConnectAvailability();
+  }
+});
+window.addEventListener("crossdesk-account-signed-in", () => retrySignalingNow());
+window.addEventListener("crossdesk-account-signed-out", () => {
+  pendingWebLoginIdentity = null;
+  isLoggedIn = false;
+  loginRejected = true;
+  if (isConnectionSessionActive) disconnect();
+  const socket = websocket;
+  websocket = null;
+  try { socket?.close(); } catch (_) {}
+  setSignalingConnectionState(SignalingConnectionState.disconnected);
+  setConnectionFeedback("请先登录账号后再使用设备 ID 连接", "error");
+  updateConnectAvailability();
+});
+window.CrossDeskAccount?.initialize().then(() => {
+  if (window.CrossDeskAccount?.signedIn) connectSignaling(false);
+  else {
+    setSignalingConnectionState(SignalingConnectionState.disconnected);
+    setConnectionFeedback("请先登录账号后再使用设备 ID 连接", "info");
+    updateConnectAvailability();
+  }
+}).catch(() => {
+  setSignalingConnectionState(SignalingConnectionState.disconnected);
+  setConnectionFeedback("账号服务暂不可用，稍后重试", "error");
+});
 
 function handleOffer(offer, routeGeneration) {
   const remoteUfrags = iceUfrags(offer.sdp);
@@ -1625,7 +1769,7 @@ function getTransmissionId() {
 }
 
 function getTransmissionPwd() {
-  return getNormalizedTransmissionPwd();
+  return accountOwnsConnectionTarget() ? "" : getNormalizedTransmissionPwd();
 }
 
 function sendJoinRequest() {
@@ -1929,6 +2073,7 @@ if (elements.transmissionIdInput && elements.transmissionPwdInput) {
     setConnectionFeedback("请输入远程设备 ID", "error");
   });
   elements.transmissionPwdInput.addEventListener("blur", () => {
+    if (accountOwnsConnectionTarget()) return;
     if (getNormalizedTransmissionPwd().length === 6) return;
     elements.transmissionPwdInput.setAttribute("aria-invalid", "true");
     setConnectionFeedback("请输入 6 位密码", "error");

@@ -1,13 +1,17 @@
-# CrossDesk Web Client
+# PerchDesk Web Client
 
-Connect to a [CrossDesk](https://github.com/kunkundi/crossdesk) desktop client from your browser using its device ID and password. View the remote desktop, play remote audio, and control the computer with a keyboard, mouse, or touch device.
+<img src="icons/perchdesk-lockup.png" width="280" alt="PerchDesk" />
 
-[Open Web Client](https://web.crossdesk.cn/) · [中文](README.md) · [Download desktop client](https://github.com/kunkundi/crossdesk/releases) · [Self-host the server](https://github.com/kunkundi/crossdesk-server)
+> PerchDesk Web Client is an independently maintained modified fork of CrossDesk Web Client. The PerchDesk name and fork notice were added on 2026-12-03. See [NOTICE.md](NOTICE.md).
+
+Connect to a PerchDesk desktop client from your browser using its device ID. View the remote desktop, play remote audio, and control the computer with a keyboard, mouse, or touch device. This client is an independently maintained fork modified from CrossDesk Web Client.
+
+[Web Client deployment guide](docs/DEPLOYMENT_EN.md) · [中文](README.md) · [Download desktop client](https://github.com/yj116929/crossdesk/releases) · [Self-host the server](https://github.com/yj116929/crossdesk-server)
 
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
-[![GitHub last commit](https://img.shields.io/github/last-commit/kunkundi/crossdesk-web-client)](https://github.com/kunkundi/crossdesk-web-client/commits/main)
-[![GitHub Pages](https://img.shields.io/github/deployments/kunkundi/crossdesk-web-client/github-pages)](https://github.com/kunkundi/crossdesk-web-client/deployments/github-pages)
-[![GitHub issues](https://img.shields.io/github/issues/kunkundi/crossdesk-web-client)](https://github.com/kunkundi/crossdesk-web-client/issues)
+[![GitHub last commit](https://img.shields.io/github/last-commit/yj116929/crossdesk-web-client)](https://github.com/yj116929/crossdesk-web-client/commits/main)
+[![GitHub Pages](https://img.shields.io/github/deployments/yj116929/crossdesk-web-client/github-pages)](https://github.com/yj116929/crossdesk-web-client/deployments/github-pages)
+[![GitHub issues](https://img.shields.io/github/issues/yj116929/crossdesk-web-client)](https://github.com/yj116929/crossdesk-web-client/issues)
 
 [Quick start](#quick-start) · [Controls](#controls) · [Run locally](#local) · [Deployment](#deployment) · [Server configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
@@ -31,8 +35,8 @@ The project uses plain HTML, CSS, and JavaScript: **no npm installation or build
 
 ## Quick start
 
-1. Install and start the [CrossDesk desktop client](https://github.com/kunkundi/crossdesk/releases) on the remote computer. Confirm it is connected to the server and has the required screen capture and remote input permissions.
-2. Open the [Web Client](https://web.crossdesk.cn/) and enter the host's current **device ID** in “远程设备 ID” and **6-character password** in “密码”. Spaces in the ID are removed automatically.
+1. Install and start the [CrossDesk desktop client](https://github.com/yj116929/crossdesk/releases) on the remote computer. Confirm it is connected to the server and has the required screen capture and remote input permissions.
+2. Open your deployed Web Client and enter the host's current **device ID** in “远程设备 ID” and **6-character password** in “密码”. Spaces in the ID are removed automatically.
 3. Wait for signaling connection and login, then click **连接** (Connect) or press Enter. The button requires signaling to be ready, a nonempty ID, and a password exactly 6 characters long.
 4. Start controlling the computer when the remote video appears. To finish, expand the floating controls and click **断开连接** (Disconnect), then confirm.
 
@@ -64,12 +68,12 @@ See the [user guide](docs/USER_GUIDE_EN.md#controls) for touch gestures, pointer
 With Git and Python 3 installed:
 
 ```sh
-git clone https://github.com/kunkundi/crossdesk-web-client.git
+git clone https://github.com/yj116929/crossdesk-web-client.git
 cd crossdesk-web-client
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open [the local page](http://127.0.0.1:8080/). This serves a local preview using the default public signaling service; it does not start a signaling server. Press Ctrl+C to stop it.
+Open [the local page](http://127.0.0.1:8080/). This serves a static preview only. It does not start or connect to a signaling service. Configure your self-hosted endpoints before using ID connections. Press Ctrl+C to stop it.
 
 <a id="deployment"></a>
 
@@ -85,7 +89,7 @@ For GitHub Pages, select the publishing branch and `/(root)`. Remove the officia
 
 ## Connect to your own server
 
-Deploy [CrossDesk Server](https://github.com/kunkundi/crossdesk-server) and Coturn first. Set `window.CROSSDESK_CONFIG` before loading the application scripts, configure the same signaling service on the remote desktop, and ensure the browser trusts the WSS certificate.
+Deploy [CrossDesk Server](https://github.com/yj116929/crossdesk-server) and Coturn first. Set `window.CROSSDESK_CONFIG` before loading the application scripts, configure the same signaling service on the remote desktop, and ensure the browser trusts the WSS certificate.
 
 Current servers issue a complete session ICE list and temporary TURN credentials. Additional STUN / TURN endpoints belong in the server configuration; local `iceServers` is a fallback for older servers. Shared TURN secrets stay on the server.
 
@@ -107,4 +111,4 @@ The [development guide](docs/DEPLOYMENT_EN.md#development) maps source files and
 
 ## Feedback and license
 
-[Report issues](https://github.com/kunkundi/crossdesk-web-client/issues) with browser and OS versions, desktop and server versions, public / self-hosted deployment details, the exact error, and sanitized console logs. The project uses [LGPL-3.0](LICENSE).
+[Report issues](https://github.com/yj116929/crossdesk-web-client/issues) with browser and OS versions, desktop and server versions, self-hosted deployment details, the exact error, and sanitized console logs. The web client remains under [LGPL-3.0](LICENSE). See [NOTICE.md](NOTICE.md) for the PerchDesk fork and attribution notice.

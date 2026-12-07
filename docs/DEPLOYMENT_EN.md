@@ -11,12 +11,12 @@
 With Git and Python 3 installed:
 
 ```bash
-git clone https://github.com/kunkundi/crossdesk-web-client.git
+git clone https://github.com/yj116929/crossdesk-web-client.git
 cd crossdesk-web-client
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open the [local page](http://127.0.0.1:8080/) and press Ctrl+C in the terminal to stop the server. This command serves a development preview on your own computer. The page still uses the default public signaling and STUN configuration in [web_client.js](../web_client.js). Override it as described below for your own server; use HTTPS static hosting for public deployment.
+Open the [local page](http://127.0.0.1:8080/) and press Ctrl+C in the terminal to stop the server. This serves a static preview only. It does not start a signaling service and has no signaling default. Configure your self-hosted endpoints before using ID connections.
 
 <a id="deployment"></a>
 
@@ -24,7 +24,7 @@ Open the [local page](http://127.0.0.1:8080/) and press Ctrl+C in the terminal t
 
 ### GitHub Pages
 
-1. Fork this repository. To use the GitHub-provided domain, delete the fork's [CNAME](../CNAME), which names `web.crossdesk.cn`, and leave **Settings → Pages → Custom domain** empty. For your own domain, configure it in Pages and set up DNS.
+1. Fork this repository. To use the GitHub-provided domain, leave **Settings → Pages → Custom domain** empty. For your own domain, configure it in Pages, set up DNS, and add a `CNAME` file.
 2. For a self-hosted server, apply the configuration below and commit it to your publishing branch.
 3. In **Settings → Pages → Build and deployment → Source**, select **Deploy from a branch**, `main` (or your publishing branch), and **`/(root)`**, then **Save**.
 4. Wait for deployment, open the URL shown in Pages, and confirm **Enforce HTTPS** is enabled. Check Actions for deployment failures.
@@ -59,7 +59,6 @@ file_transfer.js
 clipboard.js
 display_resolutions.js
 session_controls.js
-sponsors.js
 vendor/adapter-9.0.1.min.js
 icons/
 favicon.ico
@@ -76,29 +75,31 @@ The website serves static files. CrossDesk Server and Coturn provide WSS signali
 
 ### 1. Configure WSS and STUN
 
-Deploy signaling and Coturn with the [CrossDesk Server instructions](https://github.com/kunkundi/crossdesk-server/blob/HEAD/README_EN.md#run-services), then configure the remote desktop client to use that service.
+Deploy signaling and Coturn with the [CrossDesk Server instructions](https://github.com/yj116929/crossdesk-server/blob/HEAD/README_EN.md#run-services), then configure the remote desktop client to use that service.
 
-Default endpoints are in `DEFAULT_CONFIG` in [web_client.js](../web_client.js). To override them, insert the following block near the bottom of [index.html](../index.html), **before the existing `control.js` script tag**. Keep all existing scripts, their order and `?v=` parameters. Load `display_resolutions.js` before `web_client.js`, and `session_controls.js` after both.
+Insert the following block near the bottom of [index.html](../index.html), **before the existing `control.js` script tag**, and replace it with your self-hosted signaling endpoints. Keep all existing scripts, their order and `?v=` parameters. Load `display_resolutions.js` before `web_client.js`, and `session_controls.js` after both.
 
 ```html
 <script>
   window.CROSSDESK_CONFIG = {
-    signalingUrl: "wss://203.0.113.10:9099",
-    iceServers: [
-      { urls: ["stun:203.0.113.10:3478"] },
-    ],
+    signalingUrl: "wss://signal.example.net:9099",
+    accountApiUrl: "https://account.example.net",
+    serviceInfoUrl: "https://signal.example.net:9099/api/info",
+    iceServers: [],
   };
 </script>
 ```
 
-Replace the example IP `203.0.113.10` with your public IP or hostname. Keep the **`wss://`** and **`stun:`** prefixes. These ports match the current server Compose defaults; update them if your deployment uses different ports.
+Set the self-hosted WSS endpoint, account API root and C++ signaling HTTPS `/api/info` endpoint. The page validates both the `crossdesk-account-service` and `crossdesk-signal-server` identities, API versions, device-key login, account-host-link and TURN-access capabilities. Missing, unreachable or incompatible endpoints prevent a WebSocket connection.
 
-Configuration uses a shallow merge: omitted fields keep their defaults, while `iceServers` replaces the entire array. There is no automatic `.env` loading, URL-parameter configuration, or server settings form. Republish and refresh the page after changing its scripts.
+Set the exact HTTPS page Origin in the account service's `CROSSDESK_WEB_ORIGINS`. Browser refresh credentials stay in a `Secure`, `HttpOnly` cookie, access tokens stay in memory, and the browser installation proof key uses IndexedDB. The account API withholds credentialed CORS responses from unlisted Origins. A same-origin reverse proxy is recommended for production.
+
+Configuration uses a shallow merge, but signaling and capability-check endpoints must be explicitly set. `iceServers` replaces the entire array. There is no automatic `.env` loading, URL-parameter configuration, or server settings form. Republish and refresh the page after changing its scripts.
 
 ### 2. Configure certificate trust and networking
 
 - Both page HTTPS and signaling WSS require certificates accepted by the browser. A valid website certificate does not validate WSS on a different hostname or port.
-- For a self-signed deployment, install and trust the server's root certificate on the browsing device, and ensure the certificate covers the hostname or IP in `signalingUrl`. Follow the [server certificate instructions](https://github.com/kunkundi/crossdesk-server/blob/HEAD/README_EN.md#clients). The page has no certificate import or verification bypass switch.
+- For a self-signed deployment, install and trust the server's root certificate on the browsing device, and ensure the certificate covers the hostname or IP in `signalingUrl`. Follow the [server certificate instructions](https://github.com/yj116929/crossdesk-server/blob/HEAD/README_EN.md#clients). The page has no certificate import or verification bypass switch.
 - First open `https://your-signaling-host:9099/stats` in the same browser and check that JSON loads without certificate errors. This verifies HTTPS reachability only; an actual remote session is still needed to verify WebSocket and media connectivity.
 - Open the configured WSS TCP port, STUN / TURN TCP and UDP ports, and Coturn's UDP relay range. Loading the website alone does not verify the remote-control network path.
 
@@ -120,8 +121,10 @@ Normally, configure only STUN in `iceServers`. The signaling service sends tempo
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `signalingUrl` | `wss://api.crossdesk.cn:9099` | Signaling endpoint |
-| `iceServers` | `[{ urls: ["stun:api.crossdesk.cn:3478"] }]` | Base list for older servers without session ICE configuration |
+| `signalingUrl` | empty | Required self-hosted WSS signaling endpoint |
+| `accountApiUrl` | empty | Required self-hosted HTTPS account API root |
+| `serviceInfoUrl` | empty | Required C++ signaling HTTPS `/api/info` capability-check endpoint |
+| `iceServers` | `[]` | Base list for older servers without session ICE configuration |
 | `heartbeatIntervalMs` | `3000` | Heartbeat interval |
 | `heartbeatTimeoutMs` | `10000` | Heartbeat response timeout |
 | `reconnectDelayMs` | `2000` | Initial signaling retry delay, followed by exponential backoff |
@@ -131,7 +134,7 @@ Normally, configure only STUN in `iceServers`. The signaling service sends tempo
 | `iceDisconnectedTimeoutMs` | `5000` | Recovery window after a transient ICE disconnection |
 | `interactionGuardEnabled` | `true` | Suppress default browser interactions in the selected scope |
 | `interactionGuardScope` | `"video"` | Scope: `video` / `global` / `none`; input fields remain editable |
-| `clientTag` | `"web"` | Browser login identifier, not the remote device ID |
+| Browser installation proof | WebCrypto Ed25519 key in IndexedDB | Proves the browser control installation without assigning it a host ID |
 
 All `Ms` values are in milliseconds. Interaction guards prevent browser actions such as selection, dragging, and copying in the video area. Clipboard synchronization uses a separate reliable channel; see the [user guide](USER_GUIDE_EN.md#clipboard) for browser permissions and usage.
 

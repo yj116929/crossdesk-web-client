@@ -11,12 +11,12 @@
 安装 Git 和 Python 3 后执行：
 
 ```bash
-git clone https://github.com/kunkundi/crossdesk-web-client.git
+git clone https://github.com/yj116929/crossdesk-web-client.git
 cd crossdesk-web-client
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-打开 [本地页面](http://127.0.0.1:8080/)，按 Ctrl+C 停止服务。此命令只供本机开发预览，网页仍使用 [web_client.js](../web_client.js) 中的默认公共信令与 STUN 配置。自建服务请先按下文覆盖配置；公开部署使用 HTTPS 静态托管。
+打开 [本地页面](http://127.0.0.1:8080/)，按 Ctrl+C 停止服务。此命令只提供本机静态预览，不启动信令服务，网页没有信令默认地址。连接前必须配置自建端点，网页使用 HTTPS 静态托管。
 
 <a id="deployment"></a>
 
@@ -24,7 +24,7 @@ python3 -m http.server 8080 --bind 127.0.0.1
 
 ### GitHub Pages
 
-1. Fork 本仓库。默认使用 GitHub 提供的域名时，删除 Fork 中指向 `web.crossdesk.cn` 的 [CNAME](../CNAME)，并检查 **Settings → Pages → Custom domain** 留空。使用自己的域名时，在 Pages 中配置域名及对应 DNS。
+1. Fork 本仓库。使用 GitHub 提供的域名时，将 **Settings → Pages → Custom domain** 留空；使用自己的域名时，在 Pages 中配置域名、对应 DNS 和 `CNAME` 文件。
 2. 若接入自建服务器，先完成下文的网页配置，并提交到准备发布的分支。
 3. 打开 **Settings → Pages**，在 **Build and deployment → Source** 选择 **Deploy from a branch**，选择 `main`（或实际发布分支）和 **`/(root)`**，点击 **Save**。
 4. 等待部署成功，使用 Pages 页面显示的站点地址；在设置中确认 **Enforce HTTPS** 已启用。部署失败时查看仓库的 Actions 运行记录。
@@ -59,7 +59,6 @@ file_transfer.js
 clipboard.js
 display_resolutions.js
 session_controls.js
-sponsors.js
 vendor/adapter-9.0.1.min.js
 icons/
 favicon.ico
@@ -76,29 +75,31 @@ manifest.json
 
 ### 1. 配置 WSS 和 STUN
 
-先按 [CrossDesk Server 部署说明](https://github.com/kunkundi/crossdesk-server#运行服务) 启动信令服务和 Coturn，并设置被控桌面端使用该服务。
+先按 [CrossDesk Server 部署说明](https://github.com/yj116929/crossdesk-server#运行服务) 启动信令服务和 Coturn，并设置被控桌面端使用该服务。
 
-默认地址在 [web_client.js](../web_client.js) 的 `DEFAULT_CONFIG` 中。需要覆盖时，将以下代码插入 [index.html](../index.html) 底部、**现有 `control.js` 脚本标签之前**。保留所有现有脚本、它们的加载顺序及 `?v=` 参数；`display_resolutions.js` 必须在 `web_client.js` 之前加载，`session_controls.js` 在两者之后加载。
+将以下配置插入 [index.html](../index.html) 底部、**现有 `control.js` 脚本标签之前**，并替换为自建信令服务器地址。保留现有脚本顺序及 `?v=` 参数；`display_resolutions.js` 必须在 `web_client.js` 之前加载，`session_controls.js` 在两者之后加载。
 
 ```html
 <script>
   window.CROSSDESK_CONFIG = {
-    signalingUrl: "wss://203.0.113.10:9099",
-    iceServers: [
-      { urls: ["stun:203.0.113.10:3478"] },
-    ],
+    signalingUrl: "wss://signal.example.net:9099",
+    accountApiUrl: "https://account.example.net",
+    serviceInfoUrl: "https://signal.example.net:9099/api/info",
+    iceServers: [],
   };
 </script>
 ```
 
-`203.0.113.10` 是示例地址，必须替换为自己的公网 IP 或域名。保留 **`wss://`** 和 **`stun:`** 前缀；示例端口对应当前服务端 Compose 默认值，修改过端口时需同步替换。
+必须同时配置自建 WSS、账号 API 根地址和 C++ 信令 HTTPS `/api/info` 地址。页面分别检查 `crossdesk-account-service` 账号 API 与 `crossdesk-signal-server` 信令服务身份、API 版本及设备密钥登录、账号主机链接和 TURN 权限能力。缺少配置、服务器不可达或能力不匹配时页面不会连接。
 
-配置通过浅合并覆盖：未指定的字段沿用默认值，`iceServers` 数组会整体替换。当前没有 `.env` 自动加载、URL 参数配置或页面内的服务器设置入口；修改脚本后需要重新发布并刷新网页。
+账号服务部署环境的 `CROSSDESK_WEB_ORIGINS` 必须列出 Web Client 实际使用的精确 HTTPS Origin。浏览器 refresh token 只存于 `Secure`、`HttpOnly` Cookie，access token 只存在内存，设备证明私钥保存在浏览器安全存储中。账号服务对未列入的 Origin 不返回凭据 CORS 响应。生产环境优先同源反向代理。
+
+配置通过浅合并覆盖，但信令和能力检查端点必须显式设置。`iceServers` 数组会整体替换。当前没有 `.env` 自动加载、URL 参数配置或页面内的服务器设置入口；修改脚本后需要重新发布并刷新网页。
 
 ### 2. 配置证书信任与网络
 
 - 网页 HTTPS 与信令 WSS 都需要浏览器认可的证书。站点证书正常，不代表另一个域名 / 端口上的 WSS 证书也正常。
-- 使用自签证书时，在访问网页的设备上导入并信任服务端根证书，确保证书覆盖 `signalingUrl` 中的域名或 IP。按 [服务端证书指引](https://github.com/kunkundi/crossdesk-server#clients) 操作；网页没有导入证书或关闭证书校验的开关。
+- 使用自签证书时，在访问网页的设备上导入并信任服务端根证书，确保证书覆盖 `signalingUrl` 中的域名或 IP。按 [服务端证书指引](https://github.com/yj116929/crossdesk-server#clients) 操作；网页没有导入证书或关闭证书校验的开关。
 - 可先在同一浏览器访问 `https://你的信令主机:9099/stats`，确认没有证书错误并能返回 JSON，再连接远程设备。该接口只能验证 HTTPS 可达，仍需实际连接验证 WebSocket 和媒体链路。
 - 按服务端配置开放 WSS TCP 端口、STUN / TURN TCP 与 UDP 端口，以及 Coturn 的 UDP 中继端口范围。仅能打开网页并不说明远控网络已打通。
 
@@ -120,8 +121,10 @@ manifest.json
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
-| `signalingUrl` | `wss://api.crossdesk.cn:9099` | 信令地址 |
-| `iceServers` | `[{ urls: ["stun:api.crossdesk.cn:3478"] }]` | 旧服务端未下发会话 ICE 配置时的基础列表 |
+| `signalingUrl` | 空 | 必需的自建 WSS 信令地址 |
+| `accountApiUrl` | 空 | 必需的账号 API HTTPS 根地址 |
+| `serviceInfoUrl` | 空 | 必需的 C++ 信令 HTTPS `/api/info` 能力检查地址 |
+| `iceServers` | `[]` | 旧服务端未下发会话 ICE 配置时的基础列表 |
 | `heartbeatIntervalMs` | `3000` | 心跳发送间隔 |
 | `heartbeatTimeoutMs` | `10000` | 心跳响应超时 |
 | `reconnectDelayMs` | `2000` | 信令重连初始延迟，随后指数增加 |
@@ -131,7 +134,7 @@ manifest.json
 | `iceDisconnectedTimeoutMs` | `5000` | ICE 短暂断开后的恢复等待时间 |
 | `interactionGuardEnabled` | `true` | 是否拦截指定区域的浏览器默认交互 |
 | `interactionGuardScope` | `"video"` | 拦截区域：`video` / `global` / `none`；输入框保留编辑能力 |
-| `clientTag` | `"web"` | 浏览器登录标识，不是要连接的远程设备 ID |
+| 浏览器安装证明 | WebCrypto Ed25519 密钥存储于 IndexedDB | 证明浏览器控制端安装实例，不分配远控主机 ID |
 
 所有 `Ms` 参数单位均为毫秒。交互拦截用于避免视频区域内的选择、拖动、复制等浏览器默认行为。剪贴板同步通过独立可靠通道实现；浏览器权限与使用方式见[用户指南](USER_GUIDE.md#剪贴板)。
 
